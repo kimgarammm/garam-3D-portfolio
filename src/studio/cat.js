@@ -1,6 +1,6 @@
 import { createModel } from './geometry.js'
 
-const {cos,sin,PI,max,min,floor,abs}=Math
+const {cos,sin,PI,max,min,floor}=Math
 const TAU=2*PI
 const clamp=x=>min(1,max(0,x))
 const mix=(a,b,t)=>a+(b-a)*t
@@ -8,7 +8,7 @@ const smooth=x=>x*x*(3-2*x)
 
 export function buildCat(){
   const model=createModel()
-  const {verts,vertex,face,ball,tube,wire}=model
+  const {verts,vertex,face,ball,wire,at,world}=model
   // A closed path sampled at constant distances so feet stay planted on turns.
   const waypoints=[
     [-1.34,1.82],[.24,2.733,1.28],[1.512,3.078],[3.28,3.093],[4.314,2.21],[4.386,.621],
@@ -67,129 +67,147 @@ export function buildCat(){
     else {gait=1;s=q.d+.825*(a-p.ramp*.5)}
     return {s,gait,stop:a<p.ramp?q.i:p.i,body:heading(s)}
   }
-  const coat='#fffdf8',ice='#e9edfe',nose='#fa999e',charcoal='#222135'
-  const rig=[],joints={},paws=[]
-  const stride=trackLength/Math.round(trackLength/.723)
-  let animal
-  function part(key,make){
-    const index=verts.length
+  const coat = '#fffdf5'
+  const rig = [], paws = []
+  const stride = trackLength / Math.round(trackLength / .525)
+  const legs = [
+    { x: -.12, z: .172, phase: .01 }, { x: .12, z: .172, phase: .51 },
+    { x: -.12, z: -.185, phase: .207 }, { x: .12, z: -.185, phase: .707 },
+  ]
+
+  function part(key, make) {
+    const index = verts.length
     make()
-    rig.push({key,index,data:verts.slice(index).map(p=>p.slice())})
+    rig.push({ key, index, data: verts.slice(index).map(v => v.slice()) })
   }
-  function bone(key,r1,r2,c=coat){
-    part(key,()=>tube([0,0,0],[0,1,0],r1,c,r2,10))
+
+  // Smooth cross sections for the continuous ceramic limbs and curled tail.
+  function sampleProfile(points, f) {
+    const n = points.length - 1, t = f*n, i = min(floor(t), n-1), u = t-i
+    return points[i].map((b,k) => {
+      const a = points[max(0,i-1)][k], c = points[i+1][k], d = points[min(n,i+2)][k]
+      return b + .5*u*(c-a + u*(2*a-5*b+4*c-d + u*(3*b-a-3*c+d)))
+    })
   }
-  function catModel(){
-    part('ground',()=>{
-      let k=verts.length
-      for(const [x,z] of [[-1.07,1.11],[1.07,1.11],[1.07,-1.11],[-1.07,-1.11]])vertex([x,.012,z])
-      face(k,k+1,k+2,k+3,'#000000',9)
-    })
-    part('body',()=>{
-      ball(0,.489,-.041,.194,.188,.441,coat,20,12)
-      ball(0,.484,-.239,.201,.205,.207,coat,16,9)
-      ball(0,.493,.216,.178,.202,.198,coat,16,9)
-      tube([0,.502,.241],[0,.704,.337],.154,coat,.125,16)
-    })
-    part('head',()=>{
-      ball(0,0,0,.223,.189,.192,coat,24,15)
-      for(let i of [-1,1]){
-        const a=vertex([i*.054,.133,.07]),b=vertex([i*.21,.046,.052])
-        const c=vertex([i*.133,.077,-.097]),d=vertex([i*.186,.281,-.014])
-        face(a,b,d,-1,coat);face(b,c,d,-1,ice);face(a,d,c,-1,coat)
-        face(vertex([i*.091,.134,.077]),vertex([i*.19,.092,.058]),vertex([i*.18,.238,.014]),-1,'#ef9ba2')
-        ball(.052*i,-.064,.159,.079,.051,.041,coat,14,7)
-        wire([[0,-.039,.204],[.024*i,-.064,.206],[.044*i,-.06,.203]],.004,'#79525e',5)
-        for(let j=0;j<2;j++)tube([i*.095,-.045-j*.026,.17],[i*.286,-.042-j*.056,.154],.0045,ice,.001,4)
+  function sweep(rows, sides, point, color = coat) {
+    const base = verts.length
+    for (let row=0; row<=rows; row++) {
+      for (let k=0; k<sides; k++) {
+        vertex(world(...point(row/rows, TAU*k/sides)))
       }
-      ball(0,-.032,.198,.025,.017,.018,nose,12,6)
-    })
-    part('eyes',()=>{
-      for(let i of [-1,1]){
-        ball(i*.096,.015,.169,.032,.041,.018,charcoal,12,9)
-        ball(i*.096-.005,.031,.187,.009,.011,.006,coat,8,6)
+      if (!row) continue
+      for (let k=0; k<sides; k++) {
+        const a = base+(row-1)*sides+k, b = base+(row-1)*sides+(k+1)%sides
+        const tint = typeof color === 'function' ? color((row-.5)/rows, TAU*(k+.5)/sides) : color
+        face(a, b, b+sides, a+sides, tint)
       }
+    }
+  }
+  function ear(side) {
+    at(side*.153, .078, 0, side*.22, () => {
+      sweep(18, 28, (f,a) => {
+        const scale = (1-f)**.54
+        return [side*.064*f+.116*scale*sin(a), .215*f, .097*scale*cos(a)-.028*f]
+      }, (f,a) => cos(a)>.52+f*.31 && f>.29 && f<.811 ? '#e9b4b4' : coat)
     })
-    for(let i=0;i<4;i++){
-      const back=i>1
-      bone('thigh'+i,back?.117:.084,back?.071:.058,coat)
-      bone('shin'+i,back?.068:.057,back?.045:.05,ice)
-      bone('ankle'+i,.046,.041,coat)
-      part('knee'+i,()=>ball(0,0,0,back?.072:.061,back?.074:.061,back?.074:.062,coat,10,6))
-      part('heel'+i,()=>ball(0,0,0,.047,.048,.047,ice,9,5))
-      part('toe'+i,()=>ball(0,0,.021,.063,.048,.089,coat,12,7))
-    }
-    for(let i=0;i<14;i++){
-      const r=.058-.019*i/14
-      bone('tail'+i,r,r-.0013,coat)
-      part('end'+i,()=>ball(0,0,0,r,r,r,coat,8,5))
-    }
   }
-  function locate(key,p){joints[key]={p}}
-  function bend(key,p,q){
-    const x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2],d=Math.hypot(y,z)||1
-    joints[key]={p,x,y,z,cy:y/d,sy:z/d,bone:true}
+  function tail() {
+    const path = [
+      [0,.342,-.29,.079], [-.022,.33,-.507,.096], [-.011,.431,-.648,.09],
+      [.021,.62,-.675,.078], [.029,.732,-.603,.067], [.018,.739,-.539,.05], [0,.717,-.513,0],
+    ]
+    sweep(35, 22, (f,a) => {
+      const [x,y,z,r] = sampleProfile(path, f)
+      const p = sampleProfile(path,max(0,f-.008)), q = sampleProfile(path,min(1,f+.008))
+      const angle = Math.atan2(q[1]-p[1], p[2]-q[2])
+      return [x+r*cos(a), y+r*sin(a)*cos(angle), z+r*sin(a)*sin(angle)]
+    })
   }
-  function poseCat(t){
-    animal=walkState(t)
-    const {body:b,gait,s,stop}=animal,phase=s/stride,beat=phase*TAU
-    const bob=.014*cos(beat*2+.54)*gait+.0065*sin(t*3.25)
-    const sway=.014*sin(beat+.42)*gait
-    locate('body',[sway,bob,0])
-    locate('ground',[0,0,0])
-    const gaze=stop===12?-1.266:stop===1?-.68:stop===7?-.51:.39
-    const look=.103*sin(1.36*t)+gaze*(1-gait)-.18*cos(t*1.711)
-    const pitch=.176+.056*sin(t*1.63)+(1-gait)*(stop===12?.38:.174)
-    let head=[sway,.679+bob,.382]
-    let eyelids=1-.96*Math.pow(max(0,cos(1.684*t+.889)),142)
-    joints.head=joints.eyes={p:head}
-    for(let i=0;i<4;i++){
-      const back=i>=2,side=(i%2?1:-1),offset=back?-.246:.239
-      const f=(phase+[.01,.51,.207,.707][i])%1
-      const swing=clamp((f-.607)/.393)
-      const advance=(.3035-f+smooth(swing))*stride*gait
-      const paw=heading(s+advance)
-      const dx=paw.x-b.x+paw.c*side*.111+paw.s*offset
-      const dz=paw.z-b.z-paw.s*side*.111+paw.c*offset
-      const rise=.103*sin(PI*swing)*gait
-      const foot=[dx*b.c-dz*b.s,.055+rise,dx*b.s+dz*b.c]
-      paws[i]=foot
-      const hip=[side*.107+sway,.485+bob,offset]
-      const heel=[foot[0],foot[1]+(back?.102:.077),foot[2]-(back?.076:.013)]
-      const flex=(back?1:-1)*(.074+rise*.53-.16*abs(advance))
-      const knee=[mix(hip[0],heel[0],.51),mix(hip[1],heel[1],.53)+rise*.21,mix(hip[2],heel[2],.56)+flex]
-      bend('thigh'+i,hip,knee);locate('knee'+i,knee)
-      bend('shin'+i,knee,heel);locate('heel'+i,heel)
-      bend('ankle'+i,heel,foot);locate('toe'+i,foot)
+  function leg() {
+    const profile = [
+      [.343,0,.102,.112], [.232,0,.093,.101], [.112,0,.076,.081],
+      [.065,.02,.076,.091], [.016,.027,.055,.06], [.012,.023,0,0],
+    ]
+    sweep(24, 16, (f,a) => {
+      const [y,z,w,d] = sampleProfile(profile,f)
+      return [cos(a)*w,y,z-sin(a)*d]
+    })
+  }
+
+  // The first face is reserved for the contact shadow in createStudio.
+  part('ground', () => {
+    for (const [x,z] of [[-1.07,1.11],[1.07,1.11],[1.07,-1.11],[-1.07,-1.11]]) vertex([x,.012,z])
+    face(0,1,2,3,'#000000',9)
+  })
+  part('body', () => {
+    ball(0,.343,-.05,.255,.235,.412,coat,40,24)
+    ball(0,.378,.17,.219,.226,.197,coat,28,18)
+  })
+  part('tail',tail)
+  part('head', () => {
+    ball(0,0,0,.277,.231,.24,coat,48,30)
+    for (const side of [-1,1]) {
+      ear(side)
+      wire([[0,-.056,.24],[.016*side,-.07,.235],[.028*side,-.068,.232]],.0043,'#554453')
     }
-    let last=[sway,.547+bob,-.325]
-    for(let i=0;i<14;i++){
-      const f=(i+1)/14
-      const curl=.127*sin(t*1.63+f*1.52)+.073*cos(t*.63)
-      const next=[sway+f*f*curl-.063*f,.547+bob+.556*sin(f*1.881)**1.5+.053*sin(t*1.7)*f*f,-.325-.355*sin(f*2.613)-.041*sin(f*6.15)]
-      bend('tail'+i,last,next);locate('end'+i,next);last=next
-    }
-    for(const {key,index,data} of rig){
-      const j=joints[key],p=j.p
-      const isHead=key==='head'||key==='eyes'
-      for(let i=0;i<data.length;i++){
-        let [x,y,z]=data[i]
-        if(isHead){
-          if(key==='eyes')y=.015+(y-.015)*eyelids
-          const up=y*cos(pitch)+z*sin(pitch)
-          z=z*cos(pitch)-y*sin(pitch);y=up
-          const dx=x*cos(look)+z*sin(look)
-          z=z*cos(look)-x*sin(look);x=dx
-        }else if(j.bone){
-          const u=y
-          x+=j.x*u;y=j.y*u-z*j.sy;z=j.z*u+z*j.cy
+    ball(0,-.046,.237,.017,.011,.01,'#b6736e',14,9)
+  })
+  part('eyes', () => {
+    for (const side of [-1,1]) ball(.111*side,-.008,.219,.021,.024,.01,'#282236',18,10)
+  })
+  legs.forEach((_, i) => part(i,leg))
+
+  function poseCat(t) {
+    const {body:b,gait,s,stop} = walkState(t)
+    const phase = s/stride, beat = phase*TAU
+    const bob = .009*cos(beat*2+.54)*gait + .004*sin(t*3.25)
+    const sway = .012*sin(beat+.42)*gait
+    const gaze = stop===12 ? -1.15 : stop===1 ? -.594 : stop===7 ? -.51 : .39
+    const look = .103*sin(1.36*t) + gaze*(1-gait) - .22*cos(t*1.711)
+    const pitch = .169 + .045*sin(t*1.63) + (1-gait)*(stop===12 ? .38 : .174)
+    const eyelids = 1-.96*max(0,cos(1.684*t+.889))**142
+    const cp = cos(pitch), sp = sin(pitch), cl = cos(look), sl = sin(look)
+
+    legs.forEach((leg,i) => {
+      const f = (phase+leg.phase)%1, swing = clamp((f-.607)/.393)
+      const advance = (.3035-f+smooth(swing))*stride*gait
+      const paw = heading(s+advance)
+      const dx = paw.x-b.x+paw.c*leg.x+paw.s*leg.z
+      const dz = paw.z-b.z-paw.s*leg.x+paw.c*leg.z
+      paws[i] = [dx*b.c-dz*b.s, .065+.061*sin(PI*swing)*gait, dx*b.s+dz*b.c]
+    })
+
+    for (const {key,index,data} of rig) {
+      const leg = legs[key], paw = paws[key]
+      for (let i=0; i<data.length; i++) {
+        let [x,y,z] = data[i]
+        if (leg) {
+          // Blend the hip into the planted paw without a visible knee seam.
+          const weight = smooth(clamp((.343-y)/.231))
+          x += mix(leg.x+sway,paw[0],weight)
+          z += mix(leg.z,paw[2],weight)
+          y += mix(bob,paw[1]-.065,weight)
+        } else if (key==='head' || key==='eyes') {
+          if (key==='eyes') y = -.008+(y+.008)*eyelids
+          const forward = z*cp-y*sp
+          y = .518 + bob*.75 + y*cp + z*sp
+          z = .272 + forward*cl - x*sl
+          x = sway + x*cl + forward*sl
+        } else if (key!=='ground') {
+          if (key==='tail') {
+            const tip = smooth(clamp((y-.32)/.43))
+            x += tip*(.099*sin(t*1.63)+.047*cos(t*.63))
+            y += tip*.026*sin(t*1.7)
+          }
+          x += sway
+          y += bob
         }
-        x+=p[0];y+=p[1];z+=p[2]
-        const v=verts[index+i]
-        v[0]=b.x+b.c*x+b.s*z;v[1]=y;v[2]=b.z-b.s*x+b.c*z
+        const v = verts[index+i]
+        v[0] = b.x+b.c*x+b.s*z
+        v[1] = y
+        v[2] = b.z-b.s*x+b.c*z
       }
     }
   }
-  catModel()
   return { ...model, poseCat, paws }
 }

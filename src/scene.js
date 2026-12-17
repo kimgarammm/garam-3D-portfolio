@@ -24,6 +24,8 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   let savedZoom = 1, cssWidth = 0, cssHeight = 0, pose, flight
   let playing = autoplay, dragging = false, distance = 0, frame = 0, alarm
   let elapsed = .68, previous = 0, dirty = true
+  // The train follows real time, even while the cat is offscreen or frames drop.
+  let trainTime = autoplay ? 0 : 2600, trainEpoch
 
   function overviewPose(){
     const ratio=cssWidth/cssHeight
@@ -72,7 +74,8 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     for (const item of stage.querySelectorAll('[data-anchor]')) {
       const i = Number(item.dataset.anchor)
       const [x,y] = project(anchor[i])
-      const stem = (small ? [38,43,21] : [78,86,57])[i] * clamp(cssWidth / (small ? 385 : 1060), .83, 1.45)
+      // Leave the neon clock clear of the skills label on narrow screens.
+      const stem = (small ? [38,80,21] : [78,86,57])[i] * clamp(cssWidth / (small ? 385 : 1060), .83, 1.45)
       const half = item.offsetWidth / 2
       const bottom = clamp(y-stem, item.offsetHeight+8, cssHeight-15)
       item.style.left = clamp(x, half+8, cssWidth-half-8) + 'px'
@@ -107,7 +110,11 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     if (flight) advance(now)
     if (dirty) updateCamera()
     const mapOnly = (view==='career'||view==='project') && pose[5] < 7 && abs(pose[3])<.1
-    studio.animate(elapsed,playing)
+    if (playing) {
+      trainEpoch ??= now - trainTime
+      trainTime = now - trainEpoch
+    }
+    studio.animate(elapsed,playing,trainTime)
     studio.draw(camera,mapOnly,smooth(clamp((pose[7]-.65)/.35)))
     if (dirty && !flight) alignLabels()
     dirty = false
@@ -299,7 +306,7 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   return {
     go, zoom,
     reset(){flight=null;stage.classList.remove('moving');resetOrbit();redraw()},
-    setPlaying(next){playing=next;previous=0;invalidate()},
+    setPlaying(next){playing=next;previous=0;trainEpoch=undefined;invalidate()},
     align(){invalidate()},
     dispose(){
       listeners.abort()

@@ -3,6 +3,15 @@ import { pad, stops } from './layout.js'
 
 const {sin, cos, PI}=Math
 
+const trainPeriodMs = 60_000
+const crossingMs = 6_800
+const crossingPixels = 2250
+
+// One position for both the carriages and their reflections on the window frame.
+export function trainPosition(elapsedMs) {
+  return (elapsedMs % trainPeriodMs) * crossingPixels / crossingMs
+}
+
 export async function loadLettering(){
   // Limit font downloads to the glyphs used in the painted surfaces.
   const copy = '기술 스택 핵심 역량 요약 클라모스 연구소 주임연구원 현재 0123456789 — /' +
@@ -128,8 +137,8 @@ function carriage(){
  rect(6,13,328,1.8,'#b9c5e8');rect(4,69,334,2,'#7c8bb5')
  rect(335,21,7,48,'#262746')
 }
-function passing(p){
- const x=-350+2250*p
+function passing(position){
+ const x=position-350
  for(let i=3;i>=0;i--){
   let tx=x-344*i;if(tx>920||tx< -350)continue
   ctx.drawImage(car,tx,197,350,88)
@@ -161,52 +170,19 @@ function architecture(){
     output.width=W;output.height=H
     ctx=output.getContext('2d')
     let shown=-1
-    return t=>{
-      const p=((t+1.68)%29)/6.8
-      if(p>=1&&shown>=1)return false
-      shown=p
+    return position=>{
+      const x=Math.min(position,crossingPixels)
+      if(x===shown)return false
+      shown=x
       ctx.drawImage(sky,0,0)
-      if(p<1)passing(p)
+      if(x<crossingPixels)passing(x)
       ctx.drawImage(fore,0,0)
       textures[14]=output
       return true
     }
   })()
   cityPass(0)
-  // Seven-segment numerals at Asia/Seoul time, independent of the viewer's local zone.
-  let clockMark=''
 
-  function clockFace(playing){
-    const now=new Date(Date.now()+32400000)
-    const digits=('0'+now.getUTCHours()).slice(-2)+('0'+now.getUTCMinutes()).slice(-2)
-    const dot=!playing||now.getUTCMilliseconds()<630
-    if(clockMark===digits+dot)return false
-    clockMark=digits+dot
-    texture(15,640,254,(c,fill)=>{
-      fill(0,0,640,254,'#070f14')
-      const codes=[63,6,91,79,102,109,125,7,127,111]
-      function segment(x,y,a,lit){
-        c.save();c.translate(x,y);c.rotate(a)
-        c.fillStyle=lit?'#66ff85':'#0a1919'
-        c.shadowColor='#19ff52';c.shadowBlur=lit?17:0
-        const path=new Path2D('M-40 0 L-31 -10 H31 L40 0 L31 10 H-31Z')
-        c.fill(path);if(lit){c.shadowBlur=5;c.fill(path)}
-        c.restore()
-      }
-      for(let i=0;i<4;i++){
-        const x=[104,232,408,536][i],code=codes[Number(digits[i])]
-        const coords=[[0,-85,0],[43,-42.5,1],[43,42.5,1],[0,85,0],[-43,42.5,1],[-43,-42.5,1],[0,0,0]]
-        coords.forEach(([dx,dy,turn],j)=>segment(x+dx,127+dy,turn*PI/2,code&(1<<j)))
-      }
-      for(const y of [88,166]){
-        c.shadowColor='#26ff60';c.shadowBlur=dot?13:0
-        fill(309,y-11,22,22,dot?'#69ff89':'#163621')
-      }
-    })
-    return true
-  }
-
-  clockFace(true)
   function paintMap(){
     texture(10,2200,1170,(c,fill,text)=>{
       fill(0,0,2200,1170,'#121526')
@@ -261,5 +237,5 @@ function architecture(){
     })
   })
 
-  return {textures,cityPass,clockFace}
+  return {textures,cityPass}
 }

@@ -1,3 +1,5 @@
+import { clockSurface } from './clock.js'
+
 // Colors and canvas artwork in this material are authored in display sRGB.
 export const shadowUV = `
 vec2 lightUV(vec3 p) {
@@ -18,7 +20,8 @@ void main() {
 }`
 
 export const roomFragment = shadowUV + `
-uniform sampler2D shadowMapBaked, mapArt, monitorArt, notebookArt, signatureArt, nightSky, led;
+uniform sampler2D shadowMapBaked, mapArt, monitorArt, notebookArt, signatureArt, nightSky;
+uniform highp int clockMask;
 uniform float train;
 uniform bool isolateMap;
 uniform float reading;
@@ -40,7 +43,12 @@ void main() {
   if (k==11.) {gl_FragColor=mix(texture2D(monitorArt,st),vec4(.047,.098,.133,1.),reading);return;}
   if (k==12.) {gl_FragColor=mix(texture2D(notebookArt,st),vec4(.78,.56,.36,1.),reading);return;}
   if (k==13.) {gl_FragColor=texture2D(signatureArt,st);return;}
-  if (k==15.) {gl_FragColor=texture2D(led,st);return;}
+  int segment=int(k)-${clockSurface};
+  if (segment>=0) {
+    bool lit=(clockMask & (1 << segment))!=0;
+    gl_FragColor=vec4(lit ? tint : tint*vec3(.22,.22,.44),1.);
+    return;
+  }
   if (k==3.) {
     gl_FragColor=texture2D(nightSky,vec2((3.051-p.z)/6.14,(p.y-.99)/2.6));return;
   }
@@ -61,7 +69,7 @@ void main() {
   float amber=pool(p-vec3(3.09,1.61,1.079),vec3(2.2,2.03,2.27));
   float shelf=pool(p-vec3(3.71,2.254,-3.34),vec3(1.27,1.3,2.));
   float poster=pool(vec3(max(0.,abs(x-.08)-1.75),y-1.55,z+3.22),vec3(1.38,.61,1.94));
-  float clockLight=pool(p-vec3(-3.515,2.926,-3.51),vec3(2.14,3.1,2.22));
+  float clockLight=pool(p-vec3(-3.524,2.842,-3.51),vec3(2.14,3.1,2.22));
   float pink=poster+.673*shelf;
   float gold=1.081*amber+.097*shelf+.066;
   float cyan=.631*windowLight+.81*monitor+.071*clockLight;
@@ -82,6 +90,9 @@ void main() {
   color+=(pink*vec3(31.,0.,30.)+gold*vec3(21.,11.,0.)+cyan*vec3(0.,21.,39.)+
     vec3(0.,clockLight*31.,5.)+refl*vec3(169.,19.,85.)+gloss*vec3(92.,83.,86.))/255.;
   color+=vec3(.12,.03,.10)*pink*pink + vec3(.055,.02,.003)*amber + vec3(.01,.044,.071)*cyan;
+  if (z< -3.58 && x< -2. && y>1.67) {
+    color+=vec3(.012,.322,.09)*exp(-2.*sq(x+3.524)-5.*sq(y-2.842));
+  }
   if(x< -3.32&&y>.64&&y<3.5&&abs(z)<3.1) {
     float d=train-(3.051-z)*144.;
     float moving=sat((d+126.)/250.)*sat((1455.-d)/230.)*(.78+.22*cos(d*6.283/343.));
@@ -95,13 +106,13 @@ export const catFragment = `
 varying vec3 p,tint;
 void main() {
   vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-  float key=max(0.,dot(n,vec3(-.53,.81,.22)));
-  float edge=max(0.,dot(n,vec3(.611,.36,-.55)));
-  float level=.477+.343*key+.108*edge+.079*n.y+.042*n.z-.146*clamp(1.-p.y*4.72,0.,1.);
-  float left=clamp(.43-p.x*.18,0.,1.),right=clamp(.41+p.x*.18,0.,1.);
+  float rim=pow(clamp(1.-dot(n,normalize(cameraPosition-p)),0.,1.),3.);
+  float cool=clamp(dot(n,vec3(-.84,.18,.2)),0.,1.);
+  float rose=clamp(dot(n,vec3(.51,.26,-.63)),0.,1.);
+  float level=.686+.193*n.y+.091*n.z-.149*clamp(1.-p.y*4.,0.,1.);
   float warm=max(0.,1.-abs(p.x-2.64)*.40-abs(p.z-1.6)*.38);
-  gl_FragColor=vec4(tint*(level+vec3(.025+warm*.158+right*edge*.206,
-       .048+left*.06+warm*.049,.126+left*.136+edge*.054-warm*.063)),1.);
+  vec3 glaze=vec3(.058+rose*.276+rim*.084,.091+cool*.10,.174+rose*.14+cool*.147+rim*.163);
+  gl_FragColor=vec4(tint*(level+glaze+warm*vec3(.14,.05,-.06)),1.);
 }`
 
 export const footFragment = `
@@ -110,11 +121,11 @@ uniform vec3 feet[4];
 void main() {
   vec2 v=(st-.5)*vec2(2.14,-2.22);
   vec2 offset=v-vec2(.12,-.08);
-  float dim=.42*pow(max(0.,1.-dot(v*v,vec2(4.334,1.76))),2.)
-    +.205*pow(max(0.,1.-dot(offset*offset,vec2(1.9,1.12))),2.);
+  float dim=.54*pow(max(0.,1.-dot(v*v,vec2(4.8,1.43))),2.)
+    +.28*pow(max(0.,1.-dot(offset*offset,vec2(1.8,1.09))),2.);
   for(int i=0;i<4;i++){
     vec2 dist=v-feet[i].xz-vec2(0.,.027);
-    dim+=.399*pow(max(0.,1.-dot(dist*dist,vec2(72.,36.))),2.)*clamp(1.-(feet[i].y-.055)*8.,0.,1.);
+    dim+=.51*pow(max(0.,1.-dot(dist*dist,vec2(55.,36.))),2.)*clamp(1.-(feet[i].y-.065)*14.,0.,1.);
   }
   gl_FragColor=vec4(0.,0.,0.,min(.78,dim));
 }`

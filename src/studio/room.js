@@ -1,4 +1,5 @@
 import { createModel, chrome } from './geometry.js'
+import { buildClock } from './clock.js'
 import { frameX, frameY, frameW, frameH, frameZ, monitorX, monitorZ, tableX, tableZ, screenAngle, bookAngle } from './layout.js'
 
 const {cos,sin,PI,max,abs,floor}=Math
@@ -145,8 +146,7 @@ export function buildRoom() {
   function wall(){
     // One shelf and the wall display share a centerline.
     const cx=-3.524
-    box(cx,2.93,-3.531,1.865,.765,.161,'#181927')
-    panel(cx,2.93,-3.446,1.812,.72,15)
+    buildClock(model,cx)
     box(cx,1.592,-3.339,1.89,.064,.515,'#a77052',2)
     for(const [x,h,w,c] of [[-.688,.434,.112,'#354459'],[-.573,.465,.095,'#d3c1ac'],[-.476,.413,.079,'#956461'],[-.37,.494,.112,'#243342']]){
       box(cx+x,1.625+h/2,-3.318,w,h,.304,c)

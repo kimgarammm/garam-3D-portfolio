@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { buildRoom } from './room.js'
 import { buildCat } from './cat.js'
-import { paintStudio } from './paint.js'
+import { paintStudio, trainPosition } from './paint.js'
+import { clockMask } from './clock.js'
 import { shadowUV, roomVertex, roomFragment, catFragment, footFragment } from './shaders.js'
 
 // Pack the small shapes together so the room, the cat and its contact shadow
@@ -84,7 +85,7 @@ export function createStudio(renderer) {
   const uniforms = {
     shadowMapBaked: { value: shadowMap.texture },
     mapArt: surfaces[10], monitorArt: surfaces[11], notebookArt: surfaces[12],
-    signatureArt: surfaces[13], nightSky: surfaces[14], led: surfaces[15],
+    signatureArt: surfaces[13], nightSky: surfaces[14], clockMask: { value: 0 },
     isolateMap: { value: false }, train: { value: 0 }, reading: { value: 0 },
   }
   const roomMesh = new THREE.Mesh(room.geometry, new THREE.ShaderMaterial({
@@ -107,12 +108,13 @@ export function createStudio(renderer) {
   scene.add(pet, contact)
 
   let lastTime = -1
-  function animate(t, playing) {
-    if (clockFace(playing)) surfaces[15].value.needsUpdate = true
+  function animate(t, playing, trainTime) {
+    uniforms.clockMask.value = clockMask(Date.now(), playing)
+    const train = trainPosition(trainTime)
+    if (cityPass(train)) surfaces[14].value.needsUpdate = true
+    uniforms.train.value = train
     if (t === lastTime) return
     lastTime = t
-    if (cityPass(t)) surfaces[14].value.needsUpdate = true
-    uniforms.train.value = ((t + 1.68) % 29) * 2250 / 6.8
     cat.poseCat(t)
     cat.paws.forEach((point, i) => feet[i].fromArray(point))
     body.update()
