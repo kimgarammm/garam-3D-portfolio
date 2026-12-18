@@ -3,6 +3,7 @@ import { sections, projects } from './portfolio.js'
 import { anchor, stops, routePoint, frameX, frameY, frameZ, frameW, screenCenter, screenAngle,
   sheetCenter, bookAngle } from './studio/layout.js'
 import { createStudio } from './studio/meshes.js'
+import { bellyTime, greetingDuration } from './studio/cat.js'
 
 const { min, max, sin, cos, abs, PI } = Math
 const clamp = (x, low = 0, high = 1) => min(high, max(low, x))
@@ -10,7 +11,7 @@ const smooth = x => x*x*(3-2*x)
 const mix = (a,b,t) => a + (b-a)*t
 const initialYaw = .571, initialPitch = .532
 
-export function createScene(canvas, { onView, onChange, playing: autoplay }) {
+export function createScene(canvas, { onView, onChange, onGreeting, playing: autoplay }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
   const studio = createStudio(renderer)
   const camera = new THREE.PerspectiveCamera(2 * Math.atan(.5 / 1.21) * 180 / PI, 1, .04, 80)
@@ -24,6 +25,7 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   let savedZoom = 1, cssWidth = 0, cssHeight = 0, pose, flight
   let playing = autoplay, dragging = false, distance = 0, frame = 0, alarm
   let elapsed = .68, previous = 0, dirty = true
+  let greeting = null
   // The train follows real time, even while the cat is offscreen or frames drop.
   let trainTime = autoplay ? 0 : 2600, trainEpoch
 
@@ -45,13 +47,70 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     return base
   }
 
+  // Choose a clear line of sight past the desks and stool, then turn the cat
+  // towards the nearer side of the camera for a three-quarter profile.
+  function greetCat() {
+    if (view!=='room' || flight || greeting || !studio.catPosition) return
+    const {x,z,yaw} = studio.catPosition
+    const probe = new THREE.Raycaster()
+    probe.far = max(2,2.16*cssHeight/cssWidth)
+    const offset = [0,.58,-.58,1.15,-1.15,1.72,-1.72,2.28,-2.28].find(delta => {
+      const a = angle+delta
+      probe.ray.direction.set(sin(a),.41,cos(a)).normalize()
+      return [0,-.52,.52].every(dx => {
+        probe.ray.origin.set(x+dx*cos(a),.24,z-dx*sin(a))
+        return !probe.intersectObject(studio.roomMesh,false).length
+      })
+    }) ?? 0
+    const diff = angle+offset-yaw
+    const facing = Math.atan2(sin(diff),cos(diff))
+    const side = facing<0 ? -1 : 1
+    greeting = { time: playing ? 0 : bellyTime, yaw: angle+offset, turn: facing-side*1.14, side, exit: 0 }
+    previous = 0
+    canvas.style.cursor = 'pointer'
+    onGreeting(true)
+    invalidate()
+  }
+
+  function finishGreeting() {
+    greeting = null
+    previous = 0
+    canvas.style.cursor = 'grab'
+    onGreeting(false)
+  }
+
+  function leaveCat() {
+    if (!greeting) return
+    if (playing && !reduce.matches) greeting.leaving = true
+    else {
+      finishGreeting()
+      pose = targetPose()
+    }
+    invalidate()
+  }
+
+  function catCloseup(room,ratio) {
+    const {time,yaw,exit} = greeting
+    const {x,z} = studio.catPosition
+    const focus = smooth(clamp(min(time,greetingDuration-time)))*(1-smooth(exit))
+    const belly = smooth(clamp((time-2.8)/1.3))*smooth(clamp((7.46-time)/1.1))
+    const radius = max(1.81-.19*belly,2.16/ratio)
+    // Aim before moving in, so the cat stays in frame near the room edges.
+    const aim = focus*(2-focus)
+    return [
+      mix(room[0],x,aim), mix(room[1],.39-.10*belly,aim), mix(room[2],z,aim),
+      mix(room[3],yaw,focus), mix(room[4],.38+.40*belly,focus),
+      room[5]*(radius/room[5])**focus,
+    ]
+  }
+
   function getPose(){
     const ratio=cssWidth/cssHeight
     if(view==='room'){
       const p=overviewPose()
       for(let j=0;j<3;j++)p[j]+=pan[j]
       p[5]*=savedZoom*.998
-      return p
+      return greeting ? catCloseup(p,ratio) : p
     }
     if(view==='career')return [frameX,frameY,frameZ,0,0,max(3.40,5.989/ratio)]
     if(view==='project')return [...routePoint(index),0,0,max(2.05,1.62/ratio)]
@@ -101,11 +160,18 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     frame = 0
     if (document.hidden || !cssWidth || !cssHeight) return
     const running = playing && view === 'room'
-    if (running && !dirty && !flight && now-previous < 1000/32) {
+    if (running && !dirty && !flight && !greeting && now-previous < 1000/32) {
       frame=requestAnimationFrame(render)
       return
     }
-    if (running && previous) elapsed += min(.12,(now-previous)/1000)
+    const delta = running && previous ? (now-previous)/1000 : 0
+    if (greeting) {
+      if (greeting.leaving) greeting.exit += delta/.72
+      else greeting.time += delta
+      if (greeting.exit>=1 || greeting.time>=greetingDuration) finishGreeting()
+      pose = targetPose()
+      dirty = true
+    } else elapsed += min(.12,delta)
     previous = running ? now : 0
     if (flight) advance(now)
     if (dirty) updateCamera()
@@ -114,9 +180,9 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
       trainEpoch ??= now - trainTime
       trainTime = now - trainEpoch
     }
-    studio.animate(elapsed,playing,trainTime)
+    studio.animate(elapsed,playing,trainTime,greeting)
     studio.draw(camera,mapOnly,smooth(clamp((pose[7]-.65)/.35)))
-    if (dirty && !flight) alignLabels()
+    if (dirty && !flight && !greeting) alignLabels()
     dirty = false
     if (flight || running) frame=requestAnimationFrame(render)
     else if (view === 'room') alarm=setTimeout(invalidate,60060-Date.now()%60000)
@@ -165,6 +231,7 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   }
 
   function go(next,i=0,instant=false) {
+    if (greeting) finishGreeting()
     const prev=view, oldIndex=index
     view=next
     index=i
@@ -188,7 +255,7 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     return ray.intersectObject(studio.roomMesh,false)[0]
   }
 
-  function hitIndex(x,y) {
+  function hitIndex(x,y,touch=false) {
     if (view==='career') {
       const rect=canvas.getBoundingClientRect()
       const distances=stops.map((_,i)=>{
@@ -200,6 +267,16 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
     }
     if (view!=='room') return -1
     const hit=hitAt(x,y)
+    const cat = ray.intersectObject(studio.pet,false)[0]
+    if (cat && (!hit || cat.distance<hit.distance)) return 'cat'
+    if (touch && studio.catPosition) {
+      // On narrow screens the entire cat can be smaller than a fingertip.
+      const {x:cx,z:cz} = studio.catPosition
+      const rect = canvas.getBoundingClientRect()
+      const [px,py] = project([cx,.37,cz])
+      if (Math.hypot(x-rect.left-px,y-rect.top-py)<22 &&
+          (!hit || hit.point.y<.1)) return 'cat'
+    }
     return hit?studio.roomMesh.geometry.userData.owners[hit.faceIndex]:-1
   }
 
@@ -218,7 +295,7 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   }
 
   function zoom(factor,x,y) {
-    if (flight||view!=='room') return
+    if (flight||view!=='room'||greeting) return
     const z=clamp(factor*savedZoom,.26,1.35)
     if (z<1 && z<savedZoom) {
       const rect=canvas.getBoundingClientRect()
@@ -241,6 +318,10 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   listen('wheel',e=>{
     if (view==='skills'||view==='strengths'||flight) return
     e.preventDefault()
+    if (greeting) {
+      if (e.deltaY>0) leaveCat()
+      return
+    }
     if (view==='room') zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.024:.0015),-.31,.31)),e.clientX,e.clientY)
     else if(e.deltaY>0) onView(view==='project'?'career':'room')
     else if(view==='career') {
@@ -255,16 +336,17 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   listen('pointerdown',e=>{
     if (flight || e.button!==0) return
     canvas.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY})
+    const cat = !greeting && view==='room' && hitIndex(e.clientX,e.clientY,e.pointerType!=='mouse')==='cat'
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,cat})
     dragging=pointers.size>1
     if (pointers.size===2) distance=pinch()
   })
   listen('pointermove',e=>{
     const p=pointers.get(e.pointerId)
-    if (flight) return
+    if (flight || greeting) return
     if (!p) {
       const i=hitIndex(e.clientX,e.clientY)
-      canvas.style.cursor=i>=0?'pointer':view==='room'?'grab':'default'
+      canvas.style.cursor=i==='cat'||i>=0?'pointer':view==='room'?'grab':'default'
       for(const item of stage.querySelectorAll('[data-anchor]'))item.toggleAttribute('data-active',Number(item.dataset.anchor)===i)
       return
     }
@@ -294,7 +376,10 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
       if (view==='project' && abs(p.x-p.sx)>42 && projects[next]) onView('project',next)
       return
     }
-    const i=hitIndex(e.clientX,e.clientY)
+    if (greeting) return leaveCat()
+    if (p.cat) return greetCat()
+    const i=hitIndex(e.clientX,e.clientY,e.pointerType!=='mouse')
+    if (i==='cat') return greetCat()
     if (i<0) return
     if (view==='room') onView(sections[i].key)
     if (view==='career') onView('project',i)
@@ -304,8 +389,11 @@ export function createScene(canvas, { onView, onChange, playing: autoplay }) {
   observer.observe(canvas)
   resize()
   return {
-    go, zoom,
-    reset(){flight=null;stage.classList.remove('moving');resetOrbit();redraw()},
+    go, zoom, greetCat, leaveCat,
+    reset(){
+      if (greeting) return leaveCat()
+      flight=null;stage.classList.remove('moving');resetOrbit();redraw()
+    },
     setPlaying(next){playing=next;previous=0;trainEpoch=undefined;invalidate()},
     align(){invalidate()},
     dispose(){

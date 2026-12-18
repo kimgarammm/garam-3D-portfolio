@@ -102,14 +102,26 @@ void main() {
   gl_FragColor=vec4(color,1.);
 }`
 
-export const catFragment = `
-varying vec3 p,tint;
+export const catVertex = `
+attribute vec3 pigment;
+varying vec3 p,tint,curvedNormal;
 void main() {
-  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-  float rim=pow(clamp(1.-dot(n,normalize(cameraPosition-p)),0.,1.),3.);
+  p = position;
+  tint = pigment;
+  curvedNormal = normal;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+}`
+
+export const catFragment = `
+varying vec3 p,tint,curvedNormal;
+void main() {
+  vec3 eye=normalize(cameraPosition-p);
+  vec3 n=normalize(curvedNormal);
+  if(dot(n,eye)<0.) n=-n;
+  float rim=pow(clamp(1.-dot(n,eye),0.,1.),3.);
   float cool=clamp(dot(n,vec3(-.84,.18,.2)),0.,1.);
   float rose=clamp(dot(n,vec3(.51,.26,-.63)),0.,1.);
-  float level=.686+.193*n.y+.091*n.z-.149*clamp(1.-p.y*4.,0.,1.);
+  float level=.661+.193*n.y+.091*n.z-.168*clamp(1.-p.y*4.,0.,1.);
   float warm=max(0.,1.-abs(p.x-2.64)*.40-abs(p.z-1.6)*.38);
   vec3 glaze=vec3(.058+rose*.276+rim*.084,.091+cool*.10,.174+rose*.14+cool*.147+rim*.163);
   gl_FragColor=vec4(tint*(level+glaze+warm*vec3(.14,.05,-.06)),1.);
@@ -118,11 +130,14 @@ void main() {
 export const footFragment = `
 varying vec2 st;
 uniform vec3 feet[4];
+uniform vec3 head;
 void main() {
   vec2 v=(st-.5)*vec2(2.14,-2.22);
   vec2 offset=v-vec2(.12,-.08);
   float dim=.54*pow(max(0.,1.-dot(v*v,vec2(4.8,1.43))),2.)
     +.28*pow(max(0.,1.-dot(offset*offset,vec2(1.8,1.09))),2.);
+  vec2 cheek=v-head.xz;
+  dim+=.58*max(0.,1.-dot(cheek,cheek)*10.)*clamp((.49-head.y)*5.,0.,1.);
   for(int i=0;i<4;i++){
     vec2 dist=v-feet[i].xz-vec2(0.,.027);
     dim+=.51*pow(max(0.,1.-dot(dist*dist,vec2(55.,36.))),2.)*clamp(1.-(feet[i].y-.065)*14.,0.,1.);

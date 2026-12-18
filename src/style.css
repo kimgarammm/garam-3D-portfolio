@@ -124,6 +124,15 @@ canvas:active { cursor: grabbing !important; }
 }
 .zoom button { width: 46px; font-size: 20px; }
 .zoom button+button { border-left: 1px solid var(--line); }
+.pet-cat {
+  position: absolute;
+  top: 12px;
+  left: var(--gutter);
+  padding-inline: 14px;
+  background: #0b0e1b;
+  border-radius: 5px;
+}
+.pet-cat:not(:focus-visible) { clip-path: inset(50%); pointer-events: none; }
 
 [data-view="career"] .stage, [data-view="project"] .stage { background: #0e1020; }
 .stops button {

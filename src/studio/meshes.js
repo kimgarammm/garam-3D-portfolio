@@ -3,7 +3,7 @@ import { buildRoom } from './room.js'
 import { buildCat } from './cat.js'
 import { paintStudio, trainPosition } from './paint.js'
 import { clockMask } from './clock.js'
-import { shadowUV, roomVertex, roomFragment, catFragment, footFragment } from './shaders.js'
+import { shadowUV, roomVertex, roomFragment, catVertex, catFragment, footFragment } from './shaders.js'
 
 // Pack the small shapes together so the room, the cat and its contact shadow
 // each take one draw call. Keep a lookup from ray hits to portfolio sections.
@@ -38,6 +38,34 @@ function batch(model, faces, dynamic = false) {
     position.needsUpdate = true
   }
   update()
+  return { geometry, update }
+}
+
+// Each part of the cat has a single pigment. Sharing its vertices lets the
+// lighting follow the curved surface even when a paw fills the screen.
+function catBody(cat) {
+  const geometry = new THREE.BufferGeometry()
+  const position = new THREE.BufferAttribute(new Float32Array(cat.verts.length*3),3)
+  const pigment = new Uint8Array(cat.verts.length*3)
+  const indices = []
+  for (const {a,b,c,d,color} of cat.faces.slice(1)) {
+    indices.push(a,b,c)
+    if (d!==-1) indices.push(a,c,d)
+    for (const i of [a,b,c,d]) if (i!==-1) pigment.set(color,i*3)
+  }
+  geometry.setIndex(indices)
+  geometry.setAttribute('pigment',new THREE.BufferAttribute(pigment,3,true))
+  geometry.setAttribute('position',position.setUsage(THREE.DynamicDrawUsage))
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(),.9)
+  function update({x,z}) {
+    for (let i=4; i<cat.verts.length; ++i) {
+      const v = cat.verts[i]
+      position.setXYZ(i,v[0],v[1],v[2])
+    }
+    position.needsUpdate = true
+    geometry.boundingSphere.center.set(x,.37,z)
+    geometry.computeVertexNormals()
+  }
   return { geometry, update }
 }
 
@@ -94,30 +122,32 @@ export function createStudio(renderer) {
   scene.add(roomMesh)
 
   const cat = buildCat()
-  const body = batch(cat, cat.faces.slice(1), true)
+  const body = catBody(cat)
   const shadow = batch(cat, [cat.faces[0]], true)
   const feet = Array.from({ length: 4 }, () => new THREE.Vector3())
+  const head = new THREE.Vector3()
   const pet = new THREE.Mesh(body.geometry, new THREE.ShaderMaterial({
-    vertexShader: roomVertex, fragmentShader: catFragment, side: THREE.DoubleSide,
+    vertexShader: catVertex, fragmentShader: catFragment, side: THREE.DoubleSide,
   }))
   const contact = new THREE.Mesh(shadow.geometry, new THREE.ShaderMaterial({
     vertexShader: roomVertex, fragmentShader: footFragment, transparent: true, depthWrite: false,
-    side: THREE.DoubleSide, uniforms: { feet: { value: feet } },
+    side: THREE.DoubleSide, uniforms: { feet: { value: feet }, head: { value: head } },
   }))
   pet.frustumCulled = contact.frustumCulled = false
   scene.add(pet, contact)
 
-  let lastTime = -1
-  function animate(t, playing, trainTime) {
+  let lastTime = -1, catPosition
+  function animate(t, playing, trainTime, greeting) {
     uniforms.clockMask.value = clockMask(Date.now(), playing)
     const train = trainPosition(trainTime)
     if (cityPass(train)) surfaces[14].value.needsUpdate = true
     uniforms.train.value = train
-    if (t === lastTime) return
-    lastTime = t
-    cat.poseCat(t)
+    if (!greeting && t === lastTime) return
+    lastTime = greeting ? -1 : t
+    catPosition = cat.poseCat(t, greeting)
+    head.fromArray(cat.head)
     cat.paws.forEach((point, i) => feet[i].fromArray(point))
-    body.update()
+    body.update(catPosition)
     shadow.update()
   }
   function draw(camera, isolate, reading) {
@@ -134,5 +164,5 @@ export function createStudio(renderer) {
     shadowMap.dispose()
     for (const entry of Object.values(surfaces)) entry.value.dispose()
   }
-  return { roomMesh, animate, draw, dispose }
+  return { roomMesh, pet, get catPosition() { return catPosition }, animate, draw, dispose }
 }

@@ -68,6 +68,7 @@ export default function App() {
   const [clean, setClean] = useState(false)
   const [close, setClose] = useState(false)
   const [changed, setChanged] = useState(false)
+  const [greeting, setGreeting] = useState(false)
   const [{view, index}, setPage] = useState(locationView)
   const room = view === 'room'
   const ready = status === 'ready'
@@ -83,6 +84,7 @@ export default function App() {
     const handleLoss = () => {
       scene.current?.dispose()
       scene.current = null
+      setGreeting(false)
       setStatus('fallback')
     }
     node.addEventListener('webglcontextlost', handleLoss)
@@ -94,7 +96,8 @@ export default function App() {
         ])
         if (stopped) return
         scene.current = createScene(node, {
-          onView: visit, onChange, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+          onView: visit, onChange, onGreeting: setGreeting,
+          playing: !matchMedia('(prefers-reduced-motion: reduce)').matches,
         })
         setStatus('ready')
       } catch (error) {
@@ -120,7 +123,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     scene.current?.align()
-  }, [clean, close, changed])
+  }, [clean, close, changed, greeting])
 
   useEffect(() => { scene.current?.setPlaying(playing) }, [playing])
 
@@ -134,7 +137,7 @@ export default function App() {
       if (event.key === 'Escape') {
         if (room) {
           scene.current?.reset()
-          setClean(false)
+          if (!greeting) setClean(false)
         } else visit(view === 'project' ? 'career' : 'room')
       }
       if (view !== 'project') return
@@ -147,14 +150,15 @@ export default function App() {
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('keydown', onKey)
     }
-  }, [room, view, index])
+  }, [room, view, index, greeting])
 
   const toggleMenu = () => {
     if (close) scene.current.reset()
     setClean(!close && !clean)
   }
-  const menuHidden = ready && (clean || close)
-  const hint = room ? '드래그로 회전 · 휠이나 두 손가락으로 확대' :
+  const menuHidden = ready && (clean || close || greeting)
+  const hint = greeting ? '화면을 누르면 작업실로 돌아가요' :
+    room ? '드래그로 회전 · 휠이나 두 손가락으로 확대' :
     view === 'career' ? '클라모스 연구소 · 프로젝트 13건' :
     view === 'project' ? '프로젝트 ' + (index+1) + ' / 13' : ''
 
@@ -162,8 +166,10 @@ export default function App() {
     <header>
       <h1>김가람 <span>Frontend Developer</span></h1>
       {room ? ready && <div className="controls">
-        {changed && <button onClick={() => scene.current.reset()}>처음 시점</button>}
-        <button onClick={toggleMenu}>{menuHidden ? '메뉴 보기' : '메뉴 숨기기'}</button>
+        {greeting ? <button onClick={() => scene.current.leaveCat()}>← 작업실</button> : <>
+          {changed && <button onClick={() => scene.current.reset()}>처음 시점</button>}
+          <button onClick={toggleMenu}>{menuHidden ? '메뉴 보기' : '메뉴 숨기기'}</button>
+        </>}
         <button aria-label={playing ? '움직임 일시정지' : '움직임 재생'}
           className="motion" onClick={() => setPlaying(!playing)}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
@@ -180,7 +186,10 @@ export default function App() {
       {room && !menuHidden && <nav className="objects" aria-label="포트폴리오">
         {sections.map(({ key, name }, i) => <button key={key} data-anchor={i} onClick={() => visit(key)}>{name}</button>)}
       </nav>}
-      {room && ready && <div className="zoom">
+      {room && ready && !greeting && <button className="pet-cat" onClick={() => scene.current.greetCat()}>
+        고양이 쓰다듬기
+      </button>}
+      {room && ready && !greeting && <div className="zoom">
         <button aria-label="확대" onClick={() => scene.current.zoom(.8)}>＋</button>
         <button aria-label="축소" onClick={() => scene.current.zoom(1.25)}>−</button>
       </div>}
